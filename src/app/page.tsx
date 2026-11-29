@@ -5,7 +5,8 @@ import { Img } from "@/components/Img";
 import { sessionForecasts, type Forecast } from "@/lib/weather";
 import { Countdown, LocalTime } from "@/components/LocalTime";
 import { teamLogo } from "@/lib/media";
-import { fiaUrl, latestStewardsDocs } from "@/lib/fia";
+import { FiaPdf } from "@/components/FiaPdf";
+import { latestStewardsDocs } from "@/lib/fia";
 import { constructorStandings, driverStandings, lastRaceResults } from "@/lib/jolpica";
 import { getNews } from "@/lib/news";
 import { openf1, teamColour, type Driver, type Meeting, type Session } from "@/lib/openf1";
@@ -155,7 +156,7 @@ export default async function Home() {
                 <span className={`h-fit shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold ${d.kind === "summons" ? "bg-amber-500/15 text-amber-300" : "bg-red-500/15 text-red-300"}`}>
                   {d.kind === "summons" ? "SUMMONS" : "DECISION"}
                 </span>
-                <a href={fiaUrl(d.path)} target="_blank" rel="noreferrer" className="hover:underline">{d.title.replace(/^(Infringement|Decision|Offence|Summons)\s*-\s*/i, "")}</a>
+                <FiaPdf path={d.path} title={d.title} className="hover:underline">{d.title.replace(/^(Infringement|Decision|Offence|Summons)\s*-\s*/i, "")}</FiaPdf>
               </li>
             ))}
           </ul>

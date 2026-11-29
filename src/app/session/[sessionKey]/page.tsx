@@ -6,11 +6,59 @@ import { Img } from "@/components/Img";
 import { TyreLegend } from "@/components/Legend";
 import { StintChart } from "@/components/StintChart";
 import { compoundSummary, fmtLap, neutralisedLaps, stintDegradation } from "@/lib/analysis";
-import { compoundColour, SAFE_SESSION, teamColour } from "@/lib/openf1";
-import { isRace, positionsByLap, sessionData } from "@/lib/session";
+import { cacheFor, compoundColour, openf1, SAFE_SESSION, teamColour, type Driver, type Lap, type Session, type Stint, type Weather } from "@/lib/openf1";
+import { ThermalLab } from "@/components/ThermalLab";
+import { downforceMap, isRace, positionsByLap, sessionData } from "@/lib/session";
+import { Suspense } from "react";
+import { DownforceMap } from "@/components/DownforceMap";
 import { Learn } from "@/components/Learn";
 
 export const revalidate = 60;
+
+async function DownforceSection({ session, drivers, laps }: { session: Session; drivers: Driver[]; laps: Lap[] }) {
+  const map = await downforceMap(session, drivers, laps).catch((e) => { console.error("downforce map", e); return null; });
+  if (!map) return null;
+  return (
+    <section className="card space-y-3">
+      <h2 className="h2">Downforce map</h2>
+      <Learn look="teams top-left run lots of wing (grip in corners, slow on straights); bottom-right run little (fast on straights). Top-right is the efficient car everyone wants.">
+        Each team&apos;s fastest lap, corner by corner. Every car takes a corner on about the same line, so the sideways grip it has is proportional to its
+        speed squared: a car 5% slower at the apex has about 10% less grip there. <b>Fast corners</b> show aerodynamic downforce, <b>slow corners</b> mechanical
+        grip and traction. 100% = the best car in every corner of that type. Fuel, tyres and how hard each driver pushed differ between laps, so practice
+        sessions are rougher than qualifying.
+      </Learn>
+      <DownforceMap rows={map.rows} corners={map.corners} />
+      {map.missing.length > 0 && <p className="muted text-xs">No usable telemetry for {map.missing.join(", ")}&apos;s fastest lap, so not shown.</p>}
+    </section>
+  );
+}
+
+async function ThermalSection({ session, drivers, laps, stints, order }: { session: Session; drivers: Driver[]; laps: Lap[]; stints: Stint[]; order: number[] }) {
+  const weather = await openf1<Weather>("weather", { session_key: session.session_key }, cacheFor(session, 30)).catch(() => [] as Weather[]);
+  const temps = weather.map((w) => w.track_temperature).filter((t) => t != null).sort((a, b) => a - b);
+  const trackTemp = temps.length ? temps[Math.floor(temps.length / 2)] : null;
+  // each driver's fastest timed lap, with the tyre it was on
+  const options = order.flatMap((n) => {
+    const d = drivers.find((x) => x.driver_number === n);
+    const best = laps.filter((l) => l.driver_number === n && l.lap_duration && !l.is_pit_out_lap).sort((a, b) => a.lap_duration! - b.lap_duration!)[0];
+    if (!d || !best) return [];
+    const stint = stints.find((s) => s.driver_number === n && s.lap_start <= best.lap_number && best.lap_number <= s.lap_end);
+    return [{ n, acronym: d.name_acronym, colour: teamColour(d), lap: best.lap_number, compound: stint?.compound ?? null }];
+  });
+  if (!options.length) return null;
+  return (
+    <section className="card space-y-3">
+      <h2 className="h2">Thermal Lab</h2>
+      <Learn look="watch the front brakes flash orange at the end of a long straight, then fade; and the outside tyres warm through a fast corner.">
+        A replay of the driver&apos;s fastest lap. The <b>g-force circle</b> shows where the car is being pushed: sideways in corners (up to ~6 g in the
+        fastest ones), down when braking (~5 g), up when accelerating. Those numbers come straight from the car&apos;s speed and GPS line. Teams keep their
+        temperature sensors private, so the <b>tyre and brake colours</b> are a physics model: braking energy heats the discs, grip heats the tyres (the
+        outside ones in a corner), and airflow cools both on the straights.
+      </Learn>
+      <ThermalLab sessionKey={session.session_key} options={options} trackTemp={trackTemp} />
+    </section>
+  );
+}
 
 export default async function SessionPage({ params }: { params: Promise<{ sessionKey: string }> }) {
   const { sessionKey } = await params;
@@ -53,6 +101,12 @@ export default async function SessionPage({ params }: { params: Promise<{ sessio
       <header>
         <Link href={`/weekend/${session.meeting_key}`} className="link text-sm">← {session.location} weekend</Link>
         <h1 className="h1">{session.location} {session.year} — {session.session_name}</h1>
+        <nav aria-label="Jump to section" className="mt-3 flex flex-wrap gap-2">
+          {[["thermal", "🔥 Thermal Lab"], ["downforce", "Downforce map"], ["deg", "Tyre degradation"], ["laps", "Lap times"], ...(race && positions.length ? [["positions", "Positions"]] : []), ...(stops.length ? [["stops", "Pit stops"]] : [])].map(([id, label]) => (
+            <a key={id} href={`#${id}`} className="pill">{label}</a>
+          ))}
+          <Link href={`/pit-wall?sk=${session.session_key}&drivers=${order.slice(0, 2).map((n) => names[n]).join(",")}&fastest=1`} className="pill">Pit Wall →</Link>
+        </nav>
       </header>
 
       <div className="grid gap-6 lg:grid-cols-3">
@@ -93,7 +147,7 @@ export default async function SessionPage({ params }: { params: Promise<{ sessio
       </div>
 
       {race && positions.length > 0 && (
-        <section className="card">
+        <section id="positions" className="card scroll-mt-24">
           <h2 className="h2">Positions by lap</h2>
           <Learn className="mb-2">A line moving up means the driver gained a place. Clusters of position changes at the same lap are usually pit stops or a safety car.</Learn>
           <LapLines data={positionsByLap(laps, positions)} reversed height={420}
@@ -101,12 +155,12 @@ export default async function SessionPage({ params }: { params: Promise<{ sessio
         </section>
       )}
 
-      <section className="card">
+      <section id="laps" className="card scroll-mt-24">
         <h2 className="h2">Lap times — top 6</h2>
         <LapLines data={lapRows} series={series} lapTimes />
       </section>
 
-      <section className="card space-y-4">
+      <section id="deg" className="card scroll-mt-24 space-y-4">
         <div>
           <h2 className="h2">Tyre degradation</h2>
           <p className="muted text-xs">
@@ -151,8 +205,16 @@ export default async function SessionPage({ params }: { params: Promise<{ sessio
         <span className="text-red-500">→</span>
       </Link>
 
+      <div id="downforce" className="scroll-mt-24"><Suspense fallback={<section className="card"><h2 className="h2">Downforce map</h2><p className="muted animate-pulse text-sm">Comparing every team&apos;s fastest lap corner by corner…</p></section>}>
+        <DownforceSection session={session} drivers={drivers} laps={laps} />
+      </Suspense></div>
+
+      <div id="thermal" className="scroll-mt-24"><Suspense fallback={<section className="card"><h2 className="h2">Thermal Lab</h2><p className="muted animate-pulse text-sm">Loading…</p></section>}>
+        <ThermalSection session={session} drivers={drivers} laps={laps} stints={stints} order={order} />
+      </Suspense></div>
+
       {stops.length > 0 && (
-        <section className="card">
+        <section id="stops" className="card scroll-mt-24">
           <h2 className="h2">Pit stops (fastest first)</h2>
           <table className="tbl">
             <thead><tr><th>Driver</th><th>Lap</th><th>Stationary</th><th>Pit lane</th></tr></thead>

@@ -6,6 +6,7 @@ import { useEffect } from "react";
 import { LearnToggle } from "./Learn";
 import { LocalTime } from "./LocalTime";
 import { toast, Toaster } from "./Toaster";
+import { ChatBot } from "./ChatBot";
 
 const SEEN_KEY = "pitwall:seen-stewards-docs";
 
@@ -31,7 +32,7 @@ function useStewardsToasts() {
               id: d.path, tone: d.kind === "summons" ? "amber" : "red",
               title: `${d.kind === "summons" ? "Summons" : "Stewards' decision"} · ${j.event.name}`,
               body: d.title.replace(/^(Infringement|Decision|Offence|Summons)\s*-\s*/i, ""),
-              href: `https://www.fia.com${d.path}`,
+              href: `/api/fia-pdf?path=${encodeURIComponent(d.path)}`, // opens in the browser's PDF viewer, not a download
             });
           }
           if (fresh.length > 3) toast({ id: `more-${fresh[3].path}`, tone: "amber", title: "Stewards", body: `${fresh.length - 3} more new documents on the Paddock page.` });
@@ -108,6 +109,7 @@ export function AppShell({ next, children }: { next: { name: string; session: st
         <main className="px-1">{children}</main>
       </div>
       <Toaster />
+      <ChatBot />
     </div>
   );
 }

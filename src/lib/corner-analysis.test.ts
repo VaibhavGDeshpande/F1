@@ -1,6 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { clippingEvents, cornerAnalysis } from "./corner-analysis.ts";
+import { clippingEvents, cornerAnalysis, gripIndex, type CornerRow } from "./corner-analysis.ts";
+
+test("grip index: (speed / best)² per corner type; flat-out corners ignored", () => {
+  const row = (...v: number[]): CornerRow => ({ n: 1, label: "1", d: 0, zone: [0, 1], drivers: v.map((minSpeed) => ({ minSpeed, brakeBefore: null, throttleAfter: null, time: 0, delta: 0 })) });
+  const [a, b] = gripIndex([row(100, 90), row(250, 225), row(240, 240), row(290, 280)]);
+  assert.deepEqual(a, { slow: 100, medium: null, fast: 100 });
+  assert.deepEqual(b, { slow: 81, medium: null, fast: 90.5 }); // fast: mean of 81 (250→225) and 100 (both 240)
+});
 import type { TelPoint } from "./analysis.ts";
 
 // A straight-line "lap" sampled every 0.1 s: flat out, one corner at 1000 m.

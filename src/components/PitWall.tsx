@@ -2,7 +2,8 @@
 import { Learn } from "./Learn";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Activity, BatteryWarning, Check, CornerDownRight, Gauge, Layers, Link2, MapPin, Maximize2, Minimize2, Pause, Play, RotateCcw, Timer } from "lucide-react";
+import { Activity, BatteryWarning, Check, CornerDownRight, Gauge, Layers, Link2, MapPin, Maximize2, Minimize2, Pause, Play, RotateCcw, Timer, Video } from "lucide-react";
+import { LapVideo } from "./LapVideo";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { clippingEvents, cornerAnalysis } from "@/lib/corner-analysis";
 import { ClippingPanel } from "./ClippingPanel";
@@ -41,6 +42,7 @@ const CANVAS_DEFAULT: DashBox[] = [
   { id: "laps", x: 670, y: 650, w: 630, h: 380, z: 1 },
   { id: "corners", x: 0, y: 1040, w: 780, h: 460, z: 1 },
   { id: "clipping", x: 790, y: 1040, w: 510, h: 460, z: 1 },
+  { id: "video", x: 0, y: 1510, w: 780, h: 420, z: 1 },
 ];
 const CANVAS_SIZES = Object.fromEntries(CANVAS_DEFAULT.map((b) => [b.id, [b.w, b.h]])) as Record<string, [number, number]>;
 const SPEEDS = [0.5, 1, 2, 4];
@@ -101,6 +103,7 @@ export function PitWall(p: Props) {
   const setLayout = (v: "classic" | "canvas") => { setLayoutState(v); try { localStorage.setItem(LAYOUT_KEY, v); } catch { /* not saved */ } };
   const canvas = useCanvasLayout(CANVAS_KEY, CANVAS_DEFAULT);
   const [locked, setLocked] = useState(false);
+  const [showVideo, setShowVideo] = useState(false);
 
   // the selected drivers, each with its lap, colour and telemetry (if loaded)
   const active = useMemo(() => {
@@ -357,6 +360,11 @@ export function PitWall(p: Props) {
             <ClippingPanel rows={clipRows} />
     </>
   ) : waiting;
+  const videoBody = (
+    <div className="grid gap-3 sm:grid-cols-2">
+      {active.map((a) => <LapVideo key={a.d.code} code={a.d.code} lap={a.lap} colour={a.colour} t={t} playing={playing} speed={speed} />)}
+    </div>
+  );
   const widgets: Record<string, { title: string; minW: number; minH: number; render: (b: DashBox) => React.ReactNode }> = {
     drivers: { title: `Drivers ${codes.length}/${p.drivers.length}`, minW: 180, minH: 200, render: () => driversBody },
     track: { title: "Track position", minW: 260, minH: 240, render: (b) => <><div className="mb-1 flex justify-end gap-2">{trackControls}</div>{trackBody(Math.max(150, b.h - 145))}</> },
@@ -366,6 +374,7 @@ export function PitWall(p: Props) {
     laps: { title: "Lap times", minW: 320, minH: 240, render: () => <><div className="mb-1 flex justify-end">{outlierBox}</div>{lapsBody}</> },
     corners: { title: "Corner by corner", minW: 360, minH: 220, render: () => cornersBody },
     clipping: { title: "Energy clipping", minW: 300, minH: 200, render: () => clippingBody },
+    video: { title: "Onboard video", minW: 300, minH: 220, render: () => videoBody },
   };
 
   const replayBar = (
@@ -414,7 +423,19 @@ export function PitWall(p: Props) {
         </CanvasFrame>
       ) : (
         <>
-          <div className="flex flex-wrap items-center gap-2">{layoutSwitch}</div>
+          <div className="flex flex-wrap items-center gap-2">
+            {layoutSwitch}
+            <button className={`pill flex items-center gap-1.5 ${showVideo ? "pill-on" : ""}`} onClick={() => setShowVideo((x) => !x)} aria-expanded={showVideo}>
+              <Video size={13} />{showVideo ? "Hide onboard video" : "Add onboard video"}
+            </button>
+          </div>
+          {showVideo && (
+            <section className="card">
+              <h2 className="h2"><Video size={14} />Onboard video</h2>
+              <p className="muted mb-3 text-[11px]">Load a clip of each driver&apos;s lap and sync it once. It then plays, pauses, seeks and changes speed with the lap replay above.</p>
+              {videoBody}
+            </section>
+          )}
           <div className="grid gap-4 xl:grid-cols-[230px_minmax(0,1fr)_minmax(0,1.35fr)]">
             <section className="card p-2 xl:max-h-[calc(100vh-7rem)] xl:overflow-y-auto">
               <div className="px-2 py-1 text-xs"><span className="font-semibold text-red-500">Drivers</span> <span className="muted">{codes.length}/{p.drivers.length}</span></div>

@@ -9,6 +9,7 @@
     "test": "node --test \"src/lib/*.test.ts\""
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.14.0",
     "@huggingface/transformers": "^4.3.2",
     "fast-xml-parser": "^5.12.1",
     "lucide-react": "^1.80.0",
@@ -18,7 +19,8 @@
     "react-dom": "^19.3.1",
     "recharts": "^3.11.1",
     "three": "^0.187.0",
-    "unpdf": "^2.2.2"
+    "unpdf": "^2.2.2",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.3.5",

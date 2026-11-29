@@ -32,7 +32,7 @@ export function Toaster() {
   }, []);
 
   const list = (
-    <div role="status" aria-live="polite" className="fixed bottom-4 right-4 z-[100] flex w-[min(22rem,calc(100vw-2rem))] flex-col gap-2">
+    <div role="status" aria-live="polite" className="fixed bottom-20 right-4 z-[100] flex w-[min(22rem,calc(100vw-2rem))] flex-col gap-2">
       {items.map((t) => (
         <div key={t.id} className={`rounded-xl border-l-4 ${TONE[t.tone]} bg-neutral-900 p-3 text-sm shadow-2xl ring-1 ring-neutral-800`}>
           <div className="flex items-start gap-2">

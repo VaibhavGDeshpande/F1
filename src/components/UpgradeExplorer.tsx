@@ -2,6 +2,7 @@
 import { useMemo, useRef, useState } from "react";
 import { ExternalLink, ScanSearch, X } from "lucide-react";
 import { AREA_ORDER, carArea } from "@/lib/car-specs";
+import { FiaPdf } from "@/components/FiaPdf";
 import type { Upgrade } from "@/lib/upgrades-parse";
 import { splitReason } from "@/lib/upgrades-parse";
 
@@ -191,7 +192,7 @@ export function UpgradeExplorer({ events, colour }: { events: ExplorerEvent[]; c
               <div className="mb-1 flex flex-wrap items-center gap-2 text-sm">
                 <b>{e.event}</b>
                 <span className="muted text-xs">{e.list.length ? `${e.list.length} part${e.list.length > 1 ? "s" : ""}` : "no new parts"}</span>
-                <a href={`https://www.fia.com${e.path}`} target="_blank" rel="noreferrer" className="link ml-auto inline-flex items-center gap-1 text-xs">FIA document <ExternalLink size={11} /></a>
+                <FiaPdf path={e.path} title={`${e.event} — car upgrades`} className="link ml-auto inline-flex items-center gap-1 text-xs">FIA document <ExternalLink size={11} /></FiaPdf>
               </div>
               {e.list.length > 0 && (
                 <ul className="space-y-2">

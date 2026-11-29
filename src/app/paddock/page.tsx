@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { PuTable } from "@/components/PuTable";
-import { fiaUrl, getEvents, getLogbook } from "@/lib/fia";
+import { FiaPdf } from "@/components/FiaPdf";
+import { getEvents, getLogbook } from "@/lib/fia";
 import type { PenaltyKind } from "@/lib/fia-parse";
 
 export const metadata = { title: "Paddock logbook" };
@@ -41,7 +42,7 @@ export default async function Paddock({ searchParams }: { searchParams: Promise<
               <tbody>
                 {withCar.map((d) => (
                   <tr key={d.path} className="align-top">
-                    <td><a href={fiaUrl(d.path)} target="_blank" rel="noreferrer" className="link">{d.no ?? "PDF"}</a></td>
+                    <td><FiaPdf path={d.path} title={d.title} className="link">{d.no ?? "PDF"}</FiaPdf></td>
                     <td className="whitespace-nowrap"><b>#{d.car}</b> {d.driver}<div className="muted text-xs">{d.competitor}</div></td>
                     <td className="muted whitespace-nowrap">{d.session}</td>
                     <td className="max-w-sm"><div>{d.title}</div><div className="muted whitespace-pre-line text-xs">{d.fact}</div></td>
@@ -59,7 +60,7 @@ export default async function Paddock({ searchParams }: { searchParams: Promise<
         {general.length > 0 && (
           <div className="mt-4">
             <div className="muted mb-1 text-xs">General decisions (deleted laps, procedures)</div>
-            <ul className="space-y-1 text-sm">{general.map((d) => <li key={d.path}><a href={fiaUrl(d.path)} target="_blank" rel="noreferrer" className="link">{d.title}</a></li>)}</ul>
+            <ul className="space-y-1 text-sm">{general.map((d) => <li key={d.path}><FiaPdf path={d.path} title={d.title} className="link">{d.title}</FiaPdf></li>)}</ul>
           </div>
         )}
       </section>
@@ -68,7 +69,7 @@ export default async function Paddock({ searchParams }: { searchParams: Promise<
         <section className="card">
           <h2 className="h2">Under investigation (summons)</h2>
           {log.summons.length === 0 ? <p className="muted text-sm">None.</p> : (
-            <ul className="space-y-1 text-sm">{log.summons.map((d) => <li key={d.path}><a href={fiaUrl(d.path)} target="_blank" rel="noreferrer" className="link">{d.title}</a> <span className="muted text-xs">{d.published}</span></li>)}</ul>
+            <ul className="space-y-1 text-sm">{log.summons.map((d) => <li key={d.path}><FiaPdf path={d.path} title={d.title} className="link">{d.title}</FiaPdf> <span className="muted text-xs">{d.published}</span></li>)}</ul>
           )}
         </section>
         <section className="card">
@@ -79,7 +80,7 @@ export default async function Paddock({ searchParams }: { searchParams: Promise<
             </tbody></table>
           )}
           {log.upgrades.map((d) => (
-            <p key={d.path} className="mt-3 text-sm">Car upgrades declared this weekend: <a href={fiaUrl(d.path)} target="_blank" rel="noreferrer" className="link">{d.title} (PDF)</a></p>
+            <p key={d.path} className="mt-3 text-sm">Car upgrades declared this weekend: <FiaPdf path={d.path} title={d.title} className="link">{d.title} (PDF)</FiaPdf></p>
           ))}
         </section>
       </div>
@@ -89,7 +90,7 @@ export default async function Paddock({ searchParams }: { searchParams: Promise<
         {log.pu ? (
           <>
             <PuTable rows={log.pu.rows} />
-            <p className="muted mt-2 text-xs">Amber = at the season limit (next new element = grid penalty) · red = over the limit. Source: <a className="link" href={fiaUrl(log.pu.doc.path)} target="_blank" rel="noreferrer">{log.pu.doc.title}</a></p>
+            <p className="muted mt-2 text-xs">Amber = at the season limit (next new element = grid penalty) · red = over the limit. Source: <FiaPdf path={log.pu.doc.path} title={log.pu.doc.title}>{log.pu.doc.title}</FiaPdf></p>
           </>
         ) : <p className="muted text-sm">No PU usage report for this event.</p>}
       </section>
@@ -97,7 +98,7 @@ export default async function Paddock({ searchParams }: { searchParams: Promise<
       <section className="card">
         <h2 className="h2">All documents ({log.docs.length})</h2>
         <ul className="grid gap-1 text-sm md:grid-cols-2">
-          {log.docs.map((d) => <li key={d.path}><a href={fiaUrl(d.path)} target="_blank" rel="noreferrer" className="hover:underline">{d.no != null && <span className="muted">{d.no} · </span>}{d.title}</a></li>)}
+          {log.docs.map((d) => <li key={d.path}><FiaPdf path={d.path} title={d.title} className="hover:underline">{d.no != null && <span className="muted">{d.no} · </span>}{d.title}</FiaPdf></li>)}
         </ul>
       </section>
     </div>

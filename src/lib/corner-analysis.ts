@@ -1,5 +1,6 @@
 // Corner-by-corner lap comparison and 2026 energy "clipping" detection (pure, unit-tested in corner-analysis.test.ts).
 import type { TelPoint } from "./analysis";
+import { classify, type CornerClass } from "./preview-calc.ts"; // explicit extension so the unit test can load it under plain node
 
 type PathPt = { x: number; y: number; t: number };
 type Corner = { n: number; letter?: string; name?: string; x: number; y: number };
@@ -75,6 +76,26 @@ export function cornerAnalysis(laps: TelPoint[][], refPath: PathPt[], corners: C
     const label = `${entry.n}${entry.letter ?? ""}` + (g.length > 1 ? `–${exit.n}${exit.letter ?? ""}` : "");
     return { n: entry.n, label, name: entry.name, d: entry.d, zone: [from, to] as [number, number], drivers };
   });
+}
+
+export type Grip = Record<CornerClass, number | null>;
+export const FLAT_OUT = 270; // a corner whose slowest car still does this (km/h) is taken flat: speed there says nothing about grip
+
+/**
+ * Relative cornering grip of each lap in cornerAnalysis rows, per corner type. Every car takes a corner on about the same
+ * radius, so its sideways g is proportional to speed²: (minimum speed / the best car's)² × 100 = % of the best car's grip
+ * there, averaged over the slow (mechanical grip), medium and fast (aerodynamic downforce) corners.
+ */
+export function gripIndex(rows: CornerRow[]): Grip[] {
+  const laps = rows[0]?.drivers.length ?? 0;
+  const sum = Array.from({ length: laps }, () => ({ slow: [0, 0], medium: [0, 0], fast: [0, 0] } as Record<CornerClass, [number, number]>));
+  for (const r of rows) {
+    const v = r.drivers.map((d) => d.minSpeed), best = Math.max(...v);
+    if (v.some((x) => x <= 0) || Math.min(...v) >= FLAT_OUT) continue;
+    const cls = classify(best);
+    v.forEach((x, i) => { sum[i][cls][0] += (x / best) ** 2 * 100; sum[i][cls][1]++; });
+  }
+  return sum.map((s) => Object.fromEntries((["slow", "medium", "fast"] as const).map((c) => [c, s[c][1] ? Math.round((s[c][0] / s[c][1]) * 10) / 10 : null])) as Grip);
 }
 
 export type Clip = { startD: number; endD: number; from: number; to: number; seconds: number };

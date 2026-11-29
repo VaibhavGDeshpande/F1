@@ -4,14 +4,17 @@ import { CartesianGrid, LabelList, Line, LineChart, ReferenceLine, ResponsiveCon
 import { fmtLap } from "@/lib/analysis";
 import { xTitle, yTitle } from "./Charts";
 import { compoundColour } from "@/lib/openf1";
-import type { AeroRow, PitRow } from "@/lib/race-board";
+import { paybackLaps, type AeroRow, type PitRow, type TyreState } from "@/lib/race-board";
 import { tooltip } from "./LapTraces";
 import { Learn } from "./Learn";
 import type { LiveFeed } from "./useLiveFeed";
 
 type Board = {
   gaps: { lap: number; gaps: Record<number, number> }[];
-  tyres: { driver_number: number; compound: string | null; stint: number; age: number; slope: number | null; pace: number | null; laps: number }[];
+  tyres: {
+    driver_number: number; compound: string | null; stint: number; age: number; slope: number | null; pace: number | null; laps: number;
+    over: number | null; state: TyreState; traffic: boolean; // over = last 3 laps vs the stint's trend (s); traffic = slow, but fighting
+  }[];
   pits: PitRow[];
   aero?: AeroRow[];
 };
@@ -88,19 +91,27 @@ export function GapChart({ f, height }: { f: LiveFeed; height: number }) {
 export function TyreDeg({ f }: { f: LiveFeed }) {
   const { board, who } = useRaceBoard(f);
   if (!board) return waiting();
-  const rows = board.tyres.filter((t) => who.has(t.driver_number)).sort((a, b) => (b.slope ?? -9) - (a.slope ?? -9));
+  const RANK: Record<TyreState, number> = { cliff: 2, fading: 1, ok: 0 };
+  const rows = board.tyres.filter((t) => who.has(t.driver_number))
+    .sort((a, b) => RANK[b.state] - RANK[a.state] || (b.slope ?? -9) - (a.slope ?? -9));
   const max = Math.max(0.15, ...rows.map((r) => r.slope ?? 0));
+  const strat = f.data?.strategy; // race only: pit loss and race length
   return (
     <div className="space-y-2">
-      <Learn look="a driver at the top of this list with old tyres is the next one likely to pit. Compare the same compound across teams.">
-        Seconds lost per lap as the tyre wears, after removing the gain from burning fuel. Above ~0.1 s/lap the tyre is fading; old tyres with a high number
-        are close to a stop. Needs 3 clean laps on the set (no pit, safety car or traffic-wrecked laps).
+      <Learn look="a ⚠ cliff next to old tyres means a stop is imminent. A small “pays back” number means pitting now would already be worth it.">
+        <b>Wear</b>: seconds lost per lap as the tyre ages, after removing the gain from burning fuel (needs 3 clean laps). <b>Trend</b> checks the last
+        3 clean laps against the trend of the stint so far: <b>fading</b> = 0.3 s+ slower than it, <b>cliff</b> = 0.8 s+, on two checks in a row. Laps under yellow flags are skipped, and a car close behind another shows
+        <b> dirty air</b> instead. A drop in clean air can still be the driver saving battery or fuel, so watch whether it lasts. <b>Pit pays back</b>: a fresh
+        set of the same tyre would be about wear × age faster per lap, so the time lost in the pits is won back after that many laps. The lap shown is
+        the crossover: from then on, a car that pitted now would be ahead.
       </Learn>
       <table className="tbl text-xs">
-        <thead><tr><th>Driver</th><th>Tyre</th><th className="text-right">Age</th><th>Wear (s/lap)</th></tr></thead>
+        <thead><tr><th>Driver</th><th>Tyre</th><th className="text-right">Age</th><th>Wear (s/lap)</th><th>Trend</th>{strat && <th className="text-right">Pit pays back</th>}</tr></thead>
         <tbody>
           {rows.map((r) => {
             const d = who.get(r.driver_number)!;
+            const back = strat && r.slope != null ? paybackLaps(r.slope, r.age, strat.pitLoss) : null;
+            const cross = back != null && d.lap != null ? d.lap + back : null;
             return (
               <tr key={r.driver_number}>
                 <td className="font-mono"><span className="mr-1 inline-block h-3 w-1 rounded align-middle" style={{ background: d.colour }} />{d.acronym}</td>
@@ -117,6 +128,19 @@ export function TyreDeg({ f }: { f: LiveFeed }) {
                     </div>
                   )}
                 </td>
+                <td title={r.over != null ? `Last 3 clean laps: ${r.over >= 0 ? "+" : ""}${r.over.toFixed(2)} s vs this stint's trend` : "Needs 9 clean laps on this set"}>
+                  {r.state === "cliff" ? <span className="rounded bg-red-500/20 px-1.5 py-0.5 font-semibold text-red-300">⚠ cliff</span>
+                    : r.state === "fading" ? <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-amber-300">↗ fading</span>
+                    : r.traffic ? <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-sky-300" title="Losing time, but close behind another car: dirty air or a fight, not the tyres">dirty air</span>
+                    : <span className="muted">{r.over == null ? "—" : "steady"}</span>}
+                </td>
+                {strat && (
+                  <td className="text-right font-mono">
+                    {cross == null ? <span className="muted">—</span>
+                      : strat.totalLaps != null && cross > strat.totalLaps ? <span className="muted" title={`${back} laps: after the flag`}>not in time</span>
+                      : <span title={`${back} laps on fresh tyres to win back a ${strat.pitLoss.toFixed(0)} s stop`}>{back} laps · L{cross}</span>}
+                  </td>
+                )}
               </tr>
             );
           })}

@@ -2,7 +2,8 @@ import { NextResponse, type NextRequest } from "next/server";
 import { bad, fail } from "@/lib/api";
 import { neutralisedLaps, stintDegradation } from "@/lib/analysis";
 import { cacheFor, getSession, openf1, SAFE_SESSION, type Lap, type Pit, type RaceControl, type Stint } from "@/lib/openf1";
-import { aeroEfficiency, gapsToLeader, pitStops } from "@/lib/race-board";
+import { aeroEfficiency, gapsToLeader, inTraffic, pitStops, tyreTrend } from "@/lib/race-board";
+import { isRace } from "@/lib/session";
 
 /** GET /api/race-board?session_key=&t=<ISO, optional> → gap to leader per lap, current-stint tyre wear, pit stops (all as of t). */
 export async function GET(req: NextRequest) {
@@ -29,17 +30,27 @@ export async function GET(req: NextRequest) {
 
     const current = new Map<number, Stint>();
     for (const s of stints) if (s.stint_number > (current.get(s.driver_number)?.stint_number ?? 0)) current.set(s.driver_number, s);
-    const fits = stintDegradation(laps, stints, neutralisedLaps(rc.filter((m) => Date.parse(m.date) <= until)), 3);
-    const tyres = [...current.values()].map((s) => {
+    const rcNow = rc.filter((m) => Date.parse(m.date) <= until), neutral = neutralisedLaps(rcNow);
+    // local yellows slow everyone through that sector: keep those laps out of the wear fit and the cliff check too
+    for (const m of rcNow) if (m.lap_number && /YELLOW/.test(m.flag ?? "")) neutral.add(m.lap_number);
+    const fits = stintDegradation(laps, stints, neutral, 3);
+    const gaps = gapsToLeader(laps);
+    // retired cars: no completed lap while the leader did 3 more
+    const leaderLap = Math.max(0, ...last.values());
+    const tyres = [...current.values()].filter((s) => (last.get(s.driver_number) ?? 0) >= leaderLap - 3 || !isRace(session)).map((s) => {
       const fit = fits.find((d) => d.driver_number === s.driver_number && d.stint_number === s.stint_number);
+      const trend = fit ? tyreTrend(fit.points) : { over: null, state: "ok" as const };
+      // slow laps spent fighting or in dirty air say nothing about the tyre
+      const traffic = trend.state !== "ok" && !!fit && inTraffic(gaps, s.driver_number, fit.points.slice(-3).map((p) => p.lap));
       return {
         driver_number: s.driver_number, compound: s.compound, stint: s.stint_number,
         age: (s.tyre_age_at_start ?? 0) + (s.lap_end - s.lap_start + 1),
         slope: fit?.slope ?? null, pace: fit?.pace ?? null, laps: fit?.laps ?? 0,
+        over: trend.over, state: traffic ? ("ok" as const) : trend.state, traffic,
       };
     });
 
-    return NextResponse.json({ gaps: gapsToLeader(laps), tyres, aero: aeroEfficiency(laps), pits: pitStops(pits, allStints, until) }, { headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json({ gaps, tyres, aero: aeroEfficiency(laps), pits: pitStops(pits, allStints, until) }, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
     return fail(e);
   }

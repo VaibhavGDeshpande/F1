@@ -1,8 +1,10 @@
 // Session-level data for analysis pages and API routes.
 import { circuitInfo } from "./live";
 import { compoundSummary, fixFrozen, neutralisedLaps, stintDegradation, withDistance } from "./analysis";
+import { cornerAnalysis, FLAT_OUT, gripIndex, type Grip } from "./corner-analysis";
+import { classify } from "./preview-calc";
 import {
-  cacheFor, getSession, isFinished, openf1,
+  cacheFor, getSession, isFinished, openf1, teamColour,
   type CarData, type Driver, type Lap, type Location, type Meeting, type Pit, type Position, type RaceControl, type Session, type Stint,
 } from "./openf1";
 
@@ -62,9 +64,14 @@ export async function lapTelemetry(sessionKey: string, driver: number, lapNumber
   const session = await getSession(sessionKey);
   if (!session) return null;
   const [lap] = await openf1<Lap>("laps", { session_key: session.session_key, driver_number: driver, lap_number: lapNumber }, cacheFor(session, 30));
-  if (!lap?.date_start || !lap.lap_duration) return null;
+  return lap ? telemetryOf(session, lap) : null;
+}
+
+/** lapTelemetry for a lap already in hand (saves two OpenF1 requests per lap). */
+async function telemetryOf(session: Session, lap: Lap) {
+  if (!lap.date_start || !lap.lap_duration) return null;
   const range = {
-    session_key: session.session_key, driver_number: driver,
+    session_key: session.session_key, driver_number: lap.driver_number,
     "date>=": lap.date_start, "date<=": new Date(Date.parse(lap.date_start) + lap.lap_duration * 1000).toISOString(),
   };
   const keep = isFinished(session) ? 86400 : 60;
@@ -76,6 +83,41 @@ export async function lapTelemetry(sessionKey: string, driver: number, lapNumber
   const path = loc.filter((p) => p.x || p.y).map((p) => ({ x: p.x, y: p.y, z: p.z, t: (Date.parse(p.date) - t0) / 1000 }));
   const { points, frozen } = fixFrozen(withDistance(car, lap.date_start), path, circuit?.lapLength);
   return { lap, points, path, frozen };
+}
+
+export type DownforceRow = Grip & { team: string; colour: string; driver: string; lap: number; top: number };
+
+/** Each team's fastest lap of the session compared corner by corner: downforce (fast corners) vs mechanical grip (slow ones). */
+export async function downforceMap(session: Session, drivers: Driver[], laps: Lap[]): Promise<{ rows: DownforceRow[]; corners: Record<string, number>; missing: string[] } | null> {
+  const who = new Map(drivers.map((d) => [d.driver_number, d]));
+  const best = new Map<string, Lap>();
+  for (const l of laps) {
+    const team = who.get(l.driver_number)?.team_name, b = team && best.get(team);
+    if (team && l.lap_duration && !l.is_pit_out_lap && (!b || l.lap_duration < b.lap_duration!)) best.set(team, l);
+  }
+  const picks = [...best.values()].sort((a, b) => a.lap_duration! - b.lap_duration!);
+  const circuit = await circuitInfo(session).catch(() => null);
+  if (!circuit?.corners.length || picks.length < 2) return null;
+  const tel: Awaited<ReturnType<typeof telemetryOf>>[] = [];
+  // one lap at a time: OpenF1's free tier rate-limits bursts. 2 requests per team, cached a day once the session is over.
+  for (const l of picks) tel.push(await telemetryOf(session, l).catch(() => null));
+  const ok = picks.flatMap((l, i) => { const t = tel[i]; return t && t.points.length >= 20 && t.path.length >= 20 ? [{ l, t }] : []; });
+  if (ok.length < 2) return null;
+  const rows = cornerAnalysis(ok.map((x) => x.t.points), ok[0].t.path, circuit.corners);
+  const grip = gripIndex(rows);
+  const corners: Record<string, number> = {};
+  for (const r of rows) {
+    const v = r.drivers.map((d) => d.minSpeed), cls = classify(Math.max(...v));
+    if (v.every((x) => x > 0) && Math.min(...v) < FLAT_OUT) corners[cls] = (corners[cls] ?? 0) + 1;
+  }
+  return {
+    corners,
+    missing: picks.filter((l) => !ok.some((x) => x.l === l)).map((l) => who.get(l.driver_number)!.team_name),
+    rows: ok.map(({ l, t }, i) => {
+      const d = who.get(l.driver_number)!;
+      return { ...grip[i], team: d.team_name, colour: teamColour(d), driver: d.name_acronym, lap: l.lap_duration!, top: Math.max(...t.points.map((p) => p.speed)) };
+    }),
+  };
 }
 
 export async function meetingWithSessions(meetingKey: string) {

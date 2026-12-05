@@ -1,6 +1,6 @@
 // Live / replay timing state at an instant t, built from OpenF1. Live = t is "now"; replay = t moves through a past session.
 import {
-  cacheFor, getSession, openf1,
+  cacheFor, getSession, liveNow, LIVE_STEP_MS, openf1,
   type CarData, type Driver, type Interval, type Lap, type Location, type Position, type RaceControl,
   type Session, type Stint, type TeamRadio, type Weather,
 } from "./openf1";
@@ -64,19 +64,19 @@ export async function liveState(sessionKey: string, at?: string, driver?: number
   const session = await getSession(sessionKey);
   if (!session) throw new Error("Session not found");
   const live = !at;
-  const t = at ? ms(at) : Date.now() - 3000; // small delay so the newest rows have landed in OpenF1
+  const t = at ? ms(at) : liveNow();
   const T = new Date(t).toISOString();
   const sk = session.session_key;
   const c = (s: number) => cacheFor(session, s);
-  // High-frequency data: live = small window ending now (fresh every poll). Replay = fixed 2-minute chunks that are
-  // cached, so scrubbing through a past session costs a few requests per minute instead of a few per tick.
+  // High-frequency data: live = small window ending at the shared live instant, cached for one poll step so every
+  // viewer shares the same requests. Replay = fixed 2-minute chunks that are cached, so scrubbing through a past session costs a few requests per minute instead of a few per tick.
   const CHUNK = 120_000;
   const cs = Math.floor(t / CHUNK) * CHUNK;
   const win = (lookback: number) =>
     live
       ? { "date>": new Date(t - lookback * 1000).toISOString(), "date<=": T }
       : { "date>": new Date(cs - lookback * 1000).toISOString(), "date<=": new Date(cs + CHUNK).toISOString() };
-  const ttl = live ? 0 : c(30);
+  const ttl = live ? LIVE_STEP_MS / 1000 : c(30);
   // Track trails. Live: the last 8 s (the client draws ~4 s behind real time so it always has a point to move towards).
   // Replay: from 2 s before t to 40 s ahead (covers a 16× replay until the next poll), using the cached 2-minute chunks.
   const iso = (x: number) => new Date(x).toISOString();

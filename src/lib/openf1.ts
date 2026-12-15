@@ -35,7 +35,8 @@ export type CarData = { date: string; driver_number: number; speed: number; thro
 export type Pit = { date: string; driver_number: number; lap_number: number; pit_duration: number | null; stop_duration?: number | null };
 
 export class OpenF1Error extends Error {
-  constructor(public status: number, message: string) { super(message); }
+  status: number;
+  constructor(status: number, message: string) { super(message); this.status = status; }
 }
 
 let token: { value: string; expires: number } | null = null;
@@ -140,6 +141,11 @@ export async function openf1<T>(endpoint: string, params: Record<string, string 
 /** Sessions of a finished weekend never change, so cache them for a day. */
 export const isFinished = (s: Pick<Session, "date_end">) => Date.now() > Date.parse(s.date_end) + 2 * 3600_000;
 export const cacheFor = (s: Pick<Session, "date_end">, liveSeconds: number) => (isFinished(s) ? 86400 : liveSeconds);
+
+/** Live clients poll every 4 s. Snapping "now" to that step (3 s behind, so the newest rows have landed in OpenF1) gives
+ * every viewer the same query URLs, so they share one cached OpenF1 request instead of each spending the rate budget. */
+export const LIVE_STEP_MS = 4000;
+export const liveNow = (now = Date.now()) => Math.floor((now - 3000) / LIVE_STEP_MS) * LIVE_STEP_MS;
 
 export async function getSession(sessionKey: string | number) {
   const [s] = await openf1<Session>("sessions", { session_key: sessionKey }, 300);
